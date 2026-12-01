@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Farm to Table</title>
+<style>
+:root{--bg:#f6f3ea;--card:#fff;--ink:#1f2b22;--muted:#69746b;--line:#dde4d9;--green:#244a35;--g2:#356b49;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101612;--card:#1f2a22;--ink:#e6ece6;--muted:#9aa89d;--line:#2c3a30;--green:#9cd2ab}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;background:#244a35;color:#fff;position:sticky;top:0;z-index:5}
+header b{font-size:19px}header button{background:#ffffff22;color:#fff;border:0;border-radius:99px;padding:7px 13px;margin-left:4px;font:inherit;font-size:14px;cursor:pointer}
+main{max-width:900px;margin:0 auto;padding:16px}h1{color:var(--green);font-size:26px;margin:8px 0 12px}h2{color:var(--green);font-size:19px;margin:22px 0 8px}
+input,select,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;margin-top:4px}
+label{display:block;margin-bottom:12px;font-size:14px;font-weight:600}.chk{display:flex;gap:10px;font-weight:400;align-items:flex-start}.chk input{width:auto;margin-top:5px}
+.panel,.card,.row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.btn{background:var(--g2);color:#fff;border:0;border-radius:12px;padding:12px 18px;font:inherit;font-weight:600;cursor:pointer}
+.sm{border:1px solid var(--line);background:none;color:var(--ink);border-radius:8px;padding:5px 9px;font:inherit;font-size:13px;cursor:pointer}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0}.chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}.chip.on{background:var(--g2);border-color:var(--g2);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.card{padding:0;overflow:hidden}.card>*{margin:0;padding:0 14px}.card h3{padding-top:10px}.card p{color:var(--muted);font-size:14px}.card small{display:block;padding-bottom:14px;color:var(--muted)}
+.ph{font-size:52px;text-align:center;padding:18px 0;background:#e8ede422}.price{font-weight:700;color:var(--green)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.muted{color:var(--muted)}a{color:var(--green)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:#244a35;color:#fff;padding:11px 16px;border-radius:12px;max-width:90%;z-index:9}
+.bub{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin:6px 40px 6px 0}.bub.me{margin:6px 0 6px 40px;background:var(--g2);border-color:var(--g2);color:#fff}.bub small{display:block;opacity:.7;font-size:11px}.act{padding-bottom:14px!important}
+</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"></head><body>
+<header><b>🌱 Farm to Table</b><span id="nav"></span></header>
+<main id="main"></main><div id="toast" hidden></div>
+<script>addEventListener('error',e=>{const t=e.target;if(t&&t.tagName&&t.tagName!=='SCRIPT')return;document.getElementById('main').innerHTML='<p style="padding:16px">Something went wrong: '+(t&&t.src?'could not load '+t.src:e.message)+'</p>'},true);addEventListener('unhandledrejection',e=>{document.getElementById('main').innerHTML='<p style="padding:16px">Something went wrong: '+((e.reason&&e.reason.message)||e.reason)+'</p>'})</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SB_URL='https://rvosxlhtaceelyoszfyt.supabase.co',SB_KEY='sb_publishable_WqE3FNuicn5sI8AQZk_VaQ_BMvBNpbk';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EMO={Produce:'🥬',Fruit:'🍎',Eggs:'🥚',Honey:'🍯','Baked goods':'🍞',Meat:'🥩',Other:'🌱'},CATS=Object.keys(EMO);
+let user=null,view='browse',cat='All',q='',listings=[],mode='in',tab='list',lmap,poll,threadId,profileId;
+const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,4000)};
+const go=v=>{view=v;render()};
+async function init(){render();const{data}=await sb.auth.getSession();user=data.session?.user||null;sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;if(!user&&view==='farm')view='browse';setTimeout(render,0)});render()}
+function render(){
+ $('#nav').innerHTML=user?`<button onclick="go('browse')">Browse</button><button onclick="go('inbox')">Messages</button><button onclick="go('farm')">My farm</button><button onclick="sb.auth.signOut()">Sign out</button>`:`<button onclick="go('browse')">Browse</button><button onclick="go('auth')">Sign in</button>`;
+ const m=$('#main');
+ clearInterval(poll);
+ if((view==='farm'||view==='inbox'||view==='thread')&&!user)view='auth';
+ if(view==='profile')return profileView(m);
+ if(view==='inbox')return inboxView(m);
+ if(view==='thread')return openThread(threadId);
+ if(view==='auth'&&!user)return authView(m);
+ if(view==='farm')return farmView(m);
+ view='browse';browseView(m)}
+async function browseView(m){
+ if(tab==='map')return mapView(m);
+ m.innerHTML=`<h1>Fresh from local farms</h1>${tabs()}<input id="q" placeholder="Search eggs, honey, tomatoes…" value="${esc(q)}"><div class="chips">${['All',...CATS].map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${c}';browseView($('#main'))">${c}</button>`).join('')}</div><div id="grid" class="grid">Loading…</div>`;
+ $('#q').oninput=e=>{q=e.target.value;draw()};
+ const{data,error}=await sb.from('listings').select('id,producer_id,name,category,price_text,description,producers(farm_name,town)').eq('available',true).order('created_at',{ascending:false});
+ if(error)return $('#grid').textContent='Could not load listings.';
+ listings=data;draw()}
+function draw(){const k=q.toLowerCase(),rows=listings.filter(l=>(cat==='All'||l.category===cat)&&(l.name+' '+(l.description||'')+' '+(l.producers?.farm_name||'')).toLowerCase().includes(k));
+ $('#grid').innerHTML=rows.length?rows.map(l=>`<article class="card"><div class="ph">${EMO[l.category]||'🌱'}</div><h3>${esc(l.name)}</h3><div class="price">${esc(l.price_text)}</div><p>${esc(l.description)}</p><small><a href="#" onclick="farmPage('${l.producer_id}');return false">${esc(l.producers?.farm_name)}</a> · ${esc(l.producers?.town)}</small><div class="act"><button class="sm" onclick="msg('${l.producer_id}','${l.id}')">Message seller</button></div></article>`).join(''):'<p class="muted">No listings yet. Farmers can sign in and add the first one!</p>'}
+function authView(m){
+ m.innerHTML=`<h1>${mode==='in'?'Sign in':'Create account'}</h1><div class="panel"><label>Email<input id="em" type="email" autocomplete="email"></label><label>Password (8+ characters)<input id="pw" type="password" autocomplete="${mode==='in'?'current-password':'new-password'}"></label><button class="btn" id="go">${mode==='in'?'Sign in':'Sign up'}</button><p class="muted"><a href="#" id="sw">${mode==='in'?'New here? Create an account':'Have an account? Sign in'}</a></p></div>`;
+ $('#sw').onclick=e=>{e.preventDefault();mode=mode==='in'?'up':'in';authView(m)};
+ $('#go').onclick=async()=>{const email=$('#em').value.trim(),password=$('#pw').value;
+  if(!email||password.length<8)return toast('Enter an email and a password of 8+ characters.');
+  const r=mode==='in'?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
+  if(r.error)return toast(r.error.message);
+  if(!r.data.session)return toast('Check your email to confirm your account, then sign in.');
+  view='farm';render()}}
+async function farmView(m){
+ m.innerHTML='Loading…';
+ const{data:p}=await sb.from('producers').select('*').eq('owner_id',user.id).maybeSingle();
+ if(!p){
+  m.innerHTML=`<h1>Set up your farm</h1><div class="panel"><label>Farm or stand name<input id="fn"></label><label>Town<input id="tw"></label><label>What best describes you?<select id="pt"><option>Farm</option><option>Farm stand</option><option>Backyard grower</option><option>Maker / baker</option></select></label><label>About you<textarea id="bio" rows="3"></textarea></label><label class="chk"><input type="checkbox" id="dc"> I grow, raise, or make everything I list. I do not resell products from others.</label><button class="btn" id="mk">Create my farm</button></div>`;
+  $('#mk').onclick=async()=>{const name=$('#fn').value.trim();if(!name||!$('#dc').checked)return toast('Add a farm name and accept the producer declaration.');
+   const{error}=await sb.from('producers').insert({owner_id:user.id,farm_name:name,town:$('#tw').value.trim(),producer_type:$('#pt').value,bio:$('#bio').value.trim(),declaration_accepted_at:new Date().toISOString()});
+   error?toast(error.message):farmView(m)};return}
+ const{data:mine}=await sb.from('listings').select('*').eq('producer_id',p.id).order('created_at',{ascending:false});
+ m.innerHTML=`<h1>${esc(p.farm_name)}</h1><p class="muted">${esc(p.town)}</p><h2>Location</h2><div class="panel"><label>Who can see where you are?<select id="lm"><option value="approximate">General area only (recommended)</option><option value="exact">Exact pin (farm stand)</option><option value="meetup">No map, meetup only</option></select></label><button class="sm" id="gps">Use my current location</button><p class="muted">Or tap the map to place your pin. Buyers only see a circle around the general area unless you choose exact.</p><div id="fm" style="height:260px;border-radius:12px;margin-bottom:12px"></div><button class="btn" id="sl">Save location</button></div><h2>Add a listing</h2><div class="panel"><label>Product<input id="ln"></label><label>Category<select id="lc">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label><label>Price (for example $6 / dozen)<input id="lp"></label><label>Description<textarea id="ld" rows="2"></textarea></label><button class="btn" id="la">Add listing</button></div><h2>Your listings</h2>${(mine||[]).map(l=>`<div class="row"><span>${EMO[l.category]||''} <b>${esc(l.name)}</b> · ${esc(l.price_text)}${l.available?'':' (sold out)'}</span><span><button class="sm" onclick="tog('${l.id}',${!l.available})">${l.available?'Mark sold out':'Mark available'}</button> <button class="sm" onclick="del('${l.id}')">Delete</button></span></div>`).join('')||'<p class="muted">No listings yet.</p>'}`;
+ $('#la').onclick=async()=>{const name=$('#ln').value.trim();if(!name)return toast('Add a product name.');
+  const{error}=await sb.from('listings').insert({producer_id:p.id,name,category:$('#lc').value,price_text:$('#lp').value.trim(),description:$('#ld').value.trim()});
+  error?toast(error.message):farmView(m)};locSetup(p)}
+const tog=async(id,v)=>{await sb.from('listings').update({available:v}).eq('id',id);farmView($('#main'))};
+const del=async id=>{if(confirm('Delete this listing?')){await sb.from('listings').delete().eq('id',id);farmView($('#main'))}};
+const tabs=()=>`<div class="chips"><button class="chip ${tab==='list'?'on':''}" onclick="tab='list';render()">List</button><button class="chip ${tab==='map'?'on':''}" onclick="tab='map';render()">Map</button></div>`;
+function mk(id,lat,lng,z){if(lmap)lmap.remove();lmap=L.map(id).setView([lat,lng],z);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(lmap);return lmap}
+async function mapView(m){
+ m.innerHTML=`<h1>Fresh from local farms</h1>${tabs()}<div id="bm" style="height:60vh;min-height:320px;border-radius:16px;border:1px solid var(--line)"></div><p class="muted">Circles show a general area. Message a seller to ask about pickup.</p>`;
+ const map=mk('bm',47.4,-120.5,6);
+ const{data}=await sb.from('producers').select('id,farm_name,town,location_mode,public_lat,public_lng,listings(category,available)').not('public_lat','is',null).neq('location_mode','meetup');
+ const g=L.featureGroup().addTo(map);
+ (data||[]).forEach(p=>{const pos=[p.public_lat,p.public_lng],sh=p.location_mode==='exact'?L.circleMarker(pos,{radius:9,color:'#356b49',fillOpacity:.8}):L.circle(pos,{radius:2000,color:'#356b49',fillOpacity:.25});
+  const cs=[...new Set((p.listings||[]).filter(l=>l.available).map(l=>l.category))];
+  sh.bindPopup(`<b>${esc(p.farm_name)}</b><br>${esc(p.town)}<br>${cs.length?cs.map(c=>(EMO[c]||'🌱')+' '+esc(c)).join(' · '):'No listings yet'}<br><a href="#" onclick="farmPage('${p.id}');return false">See what they have</a> · <a href="#" onclick="msg('${p.id}');return false">Message</a>`).addTo(g)});
+ if(data?.length)map.fitBounds(g.getBounds().pad(.4),{maxZoom:11})}
+function locSetup(p){
+ $('#lm').value=p.location_mode||'approximate';
+ let pt=p.public_lat!=null?[p.public_lat,p.public_lng]:null,dot;
+ const m=mk('fm',pt?pt[0]:47.4,pt?pt[1]:-120.5,pt?11:6);
+ const put=(a,b)=>{pt=[a,b];if(dot)dot.setLatLng(pt);else dot=L.circleMarker(pt,{radius:9,color:'#356b49'}).addTo(m)};
+ if(pt)put(pt[0],pt[1]);
+ m.on('click',e=>put(e.latlng.lat,e.latlng.lng));
+ $('#gps').onclick=()=>navigator.geolocation?.getCurrentPosition(g=>{put(g.coords.latitude,g.coords.longitude);m.setView(pt,12)},()=>toast('Could not get your location. Tap the map instead.'));
+ $('#sl').onclick=async()=>{const mode=$('#lm').value,hide=mode==='meetup'||!pt;
+  if(!hide||mode==='meetup'){}else return toast('Tap the map to place your pin first.');
+  const r=v=>mode==='exact'?v:Math.round(v*50)/50;
+  const{error}=await sb.from('producers').update({location_mode:mode,public_lat:hide?null:r(pt[0]),public_lng:hide?null:r(pt[1])}).eq('id',p.id);
+  error?toast(error.message):toast('Location saved.')}}
+async function msg(pid,lid){
+ if(!user){view='auth';return render()}
+ let{data:c}=await sb.from('conversations').select('id').eq('buyer_id',user.id).eq('producer_id',pid).limit(1).maybeSingle();
+ if(!c){const r=await sb.from('conversations').insert({buyer_id:user.id,producer_id:pid,listing_id:lid||null}).select('id').single();if(r.error)return toast(r.error.message);c=r.data}
+ openThread(c.id)}
+async function inboxView(m){
+ m.innerHTML='Loading…';
+ const{data}=await sb.from('conversations').select('id,buyer_id,producers(farm_name),listings(name)').order('created_at',{ascending:false});
+ m.innerHTML='<h1>Messages</h1>'+((data||[]).map(c=>`<div class="row" onclick="openThread('${c.id}')" style="cursor:pointer"><span><b>${c.buyer_id===user.id?esc(c.producers?.farm_name):'A buyer'}</b>${c.listings?' · '+esc(c.listings.name):''}</span><span class="muted">Open ›</span></div>`).join('')||'<p class="muted">No conversations yet. Tap “Message seller” on a listing.</p>')}
+function openThread(id){
+ view='thread';threadId=id;clearInterval(poll);
+ $('#main').innerHTML=`<h1>Conversation</h1><div id="msgs" class="panel"></div><div class="panel" style="margin-top:12px"><textarea id="mb" rows="2" maxlength="2000" placeholder="Write a message…"></textarea><br><button class="btn" id="ms">Send</button></div>`;
+ const load=async()=>{const{data}=await sb.from('messages').select('id,sender_id,body,created_at').eq('conversation_id',id).order('created_at');const box=$('#msgs');if(!box)return clearInterval(poll);
+  box.innerHTML=(data||[]).map(x=>`<div class="bub ${x.sender_id===user.id?'me':''}">${esc(x.body)}<small>${new Date(x.created_at).toLocaleString([],{dateStyle:'short',timeStyle:'short'})}</small></div>`).join('')||'<p class="muted">No messages yet. Say hello!</p>'};
+ $('#ms').onclick=async()=>{const body=$('#mb').value.trim();if(!body)return;const{error}=await sb.from('messages').insert({conversation_id:id,sender_id:user.id,body});if(error)return toast(error.message);$('#mb').value='';load()};
+ load();poll=setInterval(load,5000)}
+const farmPage=id=>{profileId=id;view='profile';render()};
+async function profileView(m){
+ m.innerHTML='Loading…';
+ const{data:p}=await sb.from('producers').select('id,farm_name,town,producer_type,bio,listings(id,name,category,price_text,description,available)').eq('id',profileId).maybeSingle();
+ if(!p){m.innerHTML='<button class="sm" onclick="go(\'browse\')">‹ Back</button><p class="muted">Farm not found.</p>';return}
+ const items=(p.listings||[]).filter(l=>l.available);
+ m.innerHTML=`<button class="sm" onclick="go('browse')">‹ Back</button><h1>${esc(p.farm_name)}</h1><p class="muted">${esc(p.producer_type)} · ${esc(p.town)}</p><p>${esc(p.bio)}</p><button class="btn" onclick="msg('${p.id}')">Message seller</button><h2>Available now</h2><div class="grid">${items.map(l=>`<article class="card"><div class="ph">${EMO[l.category]||'🌱'}</div><h3>${esc(l.name)}</h3><div class="price">${esc(l.price_text)}</div><p>${esc(l.description)}</p><div class="act"><button class="sm" onclick="msg('${p.id}','${l.id}')">Message seller</button></div></article>`).join('')||'<p class="muted">Nothing listed right now.</p>'}</div>`}
+init();
+</script></body></html>
