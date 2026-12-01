@@ -1,0 +1,12 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:16px system-ui;padding:16px"><h2>Farm to Table check</h2><pre id="o" style="white-space:pre-wrap">Running…</pre>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const o=document.getElementById('o');o.textContent='';
+const log=t=>o.textContent+=t+'\n';
+log('JavaScript: running');
+log('Map library: '+(window.L?'loaded':'NOT loaded'));
+log('Database library: '+(window.supabase?'loaded':'NOT loaded'));
+fetch('/index.html',{cache:'no-store'}).then(r=>r.text()).then(t=>{log('index.html size: '+t.length);log('has messaging: '+t.includes('Message seller'));log('has error reporter: '+t.includes('Something went wrong'));log('ends with: '+JSON.stringify(t.slice(-30)))}).catch(e=>log('could not read index.html: '+e.message));
+if(window.supabase){supabase.createClient('https://rvosxlhtaceelyoszfyt.supabase.co','sb_publishable_WqE3FNuicn5sI8AQZk_VaQ_BMvBNpbk').from('listings').select('id',{count:'exact',head:true}).then(r=>log('database: '+(r.error?r.error.message:'ok, '+r.count+' listings')))}
+</script>
